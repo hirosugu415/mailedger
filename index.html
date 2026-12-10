@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f4f46">
+  <title>mailedger</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <h1>mailedger</h1>
+    <div class="bar-actions">
+      <button id="btn-import" class="primary" hidden>取り込み</button>
+      <button id="btn-login" class="primary">ログイン</button>
+      <button id="btn-menu" class="icon" aria-label="設定">⋯</button>
+    </div>
+  </header>
+
+  <div id="status" class="status" hidden></div>
+
+  <main id="main" hidden>
+    <nav class="month-nav">
+      <button id="prev-month" class="icon" aria-label="前の月">‹</button>
+      <select id="month-select" aria-label="月"></select>
+      <button id="next-month" class="icon" aria-label="次の月">›</button>
+    </nav>
+
+    <section class="card summary">
+      <div class="label">今月の合計</div>
+      <div id="total" class="total">¥0</div>
+      <div id="total-note" class="note"></div>
+    </section>
+
+    <section class="card">
+      <h2>カテゴリ別</h2>
+      <ul id="by-category" class="bars"></ul>
+    </section>
+
+    <section class="card">
+      <h2>明細 <span id="tx-count" class="muted"></span></h2>
+      <label class="filter"><input type="checkbox" id="only-problem"> 要確認のみ</label>
+      <ul id="tx-list" class="tx-list"></ul>
+    </section>
+  </main>
+
+  <section id="welcome" class="card welcome">
+    <p>三井住友カードの利用通知メール（Gmail）を読み取って、Google スプレッドシートに記録する家計簿です。</p>
+    <p>「ログイン」して始めてください。</p>
+  </section>
+
+  <dialog id="menu">
+    <form method="dialog" class="sheet">
+      <h2>設定</h2>
+      <div class="row"><span>スプレッドシート</span><a id="sheet-link" target="_blank" rel="noopener">開く</a></div>
+      <div class="row"><span>ID</span><code id="sheet-id" class="selectable">-</code></div>
+      <p class="muted small">GAS のスクリプトプロパティ SPREADSHEET_ID にこの ID を設定してください。</p>
+      <button type="button" id="btn-import-all">過去メールを全件取り込み</button>
+      <p class="muted small">件数が多い場合は途中で閉じても大丈夫です。もう一度押すと続きから再開します。</p>
+      <button type="button" id="btn-reclassify">未分類をルールで再分類</button>
+      <button type="button" id="btn-logout">ログアウト</button>
+      <button value="close">閉じる</button>
+    </form>
+  </dialog>
+
+  <dialog id="edit">
+    <form method="dialog" class="sheet" id="edit-form">
+      <h2>カテゴリを変更</h2>
+      <p id="edit-merchant" class="merchant-name"></p>
+      <input id="edit-category" list="category-options" placeholder="カテゴリ" autocomplete="off" required>
+      <datalist id="category-options"></datalist>
+      <label class="check"><input type="checkbox" id="edit-rule" checked> この利用先をルールに追加して、同じ利用先の未分類にも適用</label>
+      <input id="edit-keyword" placeholder="キーワード（利用先に含まれる文字）">
+      <div class="buttons">
+        <button value="cancel" formnovalidate>キャンセル</button>
+        <button value="ok" class="primary">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="config.js"></script>
+  <script src="parser.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
