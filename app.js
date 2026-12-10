@@ -10,7 +10,7 @@
   var SHEET_KEY = 'mailedger.spreadsheetId';
   var MONTH_KEY = 'mailedger.month';
   var LOCK_TTL_MS = 3 * 60 * 1000;
-  var CHUNK = 50;        // 1回のロックで追記する件数
+  var CHUNK = 100;       // 1回のロックで追記する件数（Sheets のリクエスト数を抑える）
   var CONCURRENCY = 5;   // Gmail 本文取得の並列数
 
   var $ = function (id) { return document.getElementById(id); };
@@ -77,9 +77,28 @@
   function AuthError(msg) { this.message = msg; this.name = 'AuthError'; }
   AuthError.prototype = Object.create(Error.prototype);
 
+  // API ごとの送信間隔（ミリ秒）。Gmail は 1 分あたり 15,000 ユニット（get 1 回 = 5）、
+  // Sheets は 1 分あたり 60 リクエスト/ユーザーが上限なので、余裕を持って間隔を空ける
+  var THROTTLE = { gmail: { gap: 100, next: 0 }, sheets: { gap: 1100, next: 0 }, other: { gap: 0, next: 0 } };
+
+  async function throttle(url) {
+    var t = url.indexOf('gmail.googleapis.com') >= 0 ? THROTTLE.gmail
+      : url.indexOf('sheets.googleapis.com') >= 0 ? THROTTLE.sheets : THROTTLE.other;
+    var now = Date.now();
+    var at = Math.max(now, t.next);
+    t.next = at + t.gap;
+    if (at > now) await sleep(at - now);
+  }
+
+  function isQuotaError(status, text) {
+    return status === 429 || (status === 403 && /quota|rateLimitExceeded|userRateLimitExceeded/i.test(text));
+  }
+
   async function api(url, opts, retry) {
     opts = opts || {};
+    retry = retry || 0;
     if (!state.token) throw new AuthError('ログインが必要です');
+    await throttle(url);
     var headers = { Authorization: 'Bearer ' + state.token };
     if (opts.body) headers['Content-Type'] = 'application/json';
     var res = await fetch(url, { method: opts.method || 'GET', headers: headers, body: opts.body ? JSON.stringify(opts.body) : undefined });
@@ -89,15 +108,21 @@
       updateAuthUi();
       throw new AuthError('ログインの有効期限が切れました。もう一度ログインしてください');
     }
-    if ((res.status === 429 || res.status >= 500) && (retry || 0) < 4) {
-      await sleep(1000 * Math.pow(2, retry || 0));
-      return api(url, opts, (retry || 0) + 1);
+    if (res.ok) return res.status === 204 ? null : res.json();
+
+    var text = await res.text();
+    if (isQuotaError(res.status, text) && retry < 6) {
+      // 分単位の上限なので、1 分枠がリセットされるまで待つ
+      var wait = Math.min(60, 15 * (retry + 1));
+      status('API の利用上限に達したため ' + wait + ' 秒待っています…（自動で再開します）');
+      await sleep(wait * 1000);
+      return api(url, opts, retry + 1);
     }
-    if (!res.ok) {
-      var text = await res.text();
-      throw new Error('API エラー ' + res.status + ': ' + text.slice(0, 300));
+    if (res.status >= 500 && retry < 4) {
+      await sleep(1000 * Math.pow(2, retry));
+      return api(url, opts, retry + 1);
     }
-    return res.status === 204 ? null : res.json();
+    throw new Error('API エラー ' + res.status + ': ' + text.slice(0, 300));
   }
 
   var SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/';
