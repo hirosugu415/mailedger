@@ -1,3 +1,4 @@
+[hidden] { display: none !important; }
 :root {
   --bg: #f4f5f2; --card: #fff; --text: #1d2321; --muted: #6b7470; --line: #e3e6e1;
   --accent: #1f4f46; --accent-soft: #dcebe6; --warn: #b4521b; --warn-soft: #fbeadf; --plus: #2f7d4f;
@@ -63,3 +64,67 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 .merchant-name { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .selectable { user-select: all; font-size: 11px; overflow-wrap: anywhere; }
 a { color: var(--accent); }
+
+/* タブ */
+.tabs { display: flex; margin: 0 12px; background: var(--line); border-radius: 10px; padding: 3px; gap: 3px; }
+.tabs button { flex: 1; border: 0; background: transparent; padding: 7px; border-radius: 8px; color: var(--muted); }
+.tabs button.active { background: var(--card); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+main[data-view="list"] .view-calendar, main[data-view="calendar"] .view-list { display: none; }
+
+/* カレンダー */
+.cal-head, .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+.cal-head { font-size: 11px; color: var(--muted); text-align: center; margin-bottom: 4px; }
+.cal-head .sun { color: #c0504d; } .cal-head .sat { color: #3f6fb5; }
+.cal-day { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+  min-height: 52px; padding: 4px 1px; border-radius: 8px; border: 1px solid transparent;
+  background: color-mix(in srgb, var(--accent) calc(var(--heat, 0) * 40%), var(--card)); }
+.cal-day .d { font-size: 12px; font-weight: 600; }
+.cal-day .amt { font-size: 10px; font-variant-numeric: tabular-nums; margin-top: 4px; letter-spacing: -.02em; white-space: nowrap; }
+.cal-day.today { border-color: var(--accent); }
+.cal-day.selected { border-color: var(--text); border-width: 2px; }
+.cal-day.sun .d { color: #c0504d; } .cal-day.sat .d { color: #3f6fb5; }
+.cal-day.warn::after { content: ''; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+.day-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+.day-head h2 { margin: 0; }
+.day-head button { font-size: 13px; padding: 6px 10px; }
+.tx-list li.manual { cursor: pointer; }
+.tx-list .src-manual { color: var(--accent); font-weight: 600; }
+
+/* 入力フォーム */
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.sheet input[type="date"], .sheet input[type="number"], .sheet select, .field input {
+  font: inherit; font-size: 16px; padding: 10px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); width: 100%; }
+.sheet .spacer { flex: 1; }
+button.danger { color: var(--warn); border-color: var(--warn); }
+
+/* 為替レート設定 */
+.sheet h3.sub { font-size: 14px; margin: 8px 0 0; }
+.rates { display: flex; flex-direction: column; gap: 6px; }
+.rate-row { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.rate-row input { flex: 1; font: inherit; font-size: 16px; padding: 8px 10px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--text); min-width: 0; }
+.tx-list .amount .est { display: block; font-size: 11px; font-weight: normal; color: var(--muted); }
+
+/* 日平均・週 */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; margin-top: 12px; }
+.stat { background: var(--bg); border-radius: 10px; padding: 8px 10px; }
+.stat .k { font-size: 11px; color: var(--muted); }
+.stat .v { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stat .s { font-size: 10px; color: var(--muted); }
+.cal-head, .cal-grid { grid-template-columns: repeat(7, 1fr) 1.15fr; }
+.cal-head .wk { color: var(--muted); }
+.cal-week { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 52px;
+  border-radius: 8px; background: var(--bg); font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums;
+  white-space: nowrap; letter-spacing: -.02em; }
+.cal-week.current { outline: 1px solid var(--accent); }
+
+/* 収入 */
+.kind { display: flex; background: var(--line); border-radius: 10px; padding: 3px; gap: 3px; }
+.kind label { flex: 1; }
+.kind input { position: absolute; opacity: 0; pointer-events: none; }
+.kind span { display: block; text-align: center; padding: 8px; border-radius: 8px; color: var(--muted); cursor: pointer; }
+.kind input:checked + span { background: var(--card); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.kind input:focus-visible + span { outline: 2px solid var(--accent); }
+.tx-list .amount.income, .stat .v.income { color: var(--plus); }
+.cal-day .inc { font-size: 9px; color: var(--plus); font-variant-numeric: tabular-nums; white-space: nowrap; letter-spacing: -.02em; }

@@ -63,20 +63,22 @@ var MailedgerParser = (function () {
       .filter(function (l) { return l.length > 0; });
   }
 
-  /** 金額文字列 → { amount: number|null, currency: string|null } */
+  var SYMBOL_CURRENCY = { 'US$': 'USD', '$': 'USD', '¥': 'JPY', '€': 'EUR', '£': 'GBP' };
+
+  /** 金額文字列 → { amount: 円額|null, currency: 通貨|null, value: 元の数値|null } */
   function parseAmount(raw) {
     var s = String(raw || '');
     if (s.normalize) s = s.normalize('NFKC');
     s = s.replace(/[−‐－ー]/g, '-');
-    var m = s.match(/(-?)\s*[¥\\]?\s*(\d[\d,]*(?:\.\d+)?)\s*(円|JPY|[A-Z]{3})?/);
+    var m = s.match(/(-?)\s*(US\$|\$|¥|\\|€|£)?\s*(-?)\s*(\d[\d,]*(?:\.\d+)?)\s*(円|JPY|[A-Z]{3})?/);
     if (!m) return { amount: null, currency: null };
-    var currency = m[3] === '円' || !m[3] ? 'JPY' : m[3];
-    if (!m[3] && !/[¥\\]/.test(s)) currency = null; // 単位なしは不明扱い
-    var num = parseFloat(m[2].replace(/,/g, ''));
-    if (isNaN(num)) return { amount: null, currency: currency };
-    if (m[1] === '-') num = -num;
-    if (currency !== 'JPY') return { amount: null, currency: currency }; // 外貨は円額未確定
-    return { amount: Math.round(num), currency: 'JPY' };
+    var sym = m[2] === '\\' ? '¥' : m[2];
+    var currency = m[5] ? (m[5] === '円' ? 'JPY' : m[5]) : (sym ? SYMBOL_CURRENCY[sym] : null); // 単位なしは不明扱い
+    var num = parseFloat(m[4].replace(/,/g, ''));
+    if (isNaN(num)) return { amount: null, currency: currency, value: null };
+    if (m[1] === '-' || m[3] === '-') num = -num;
+    if (currency !== 'JPY') return { amount: null, currency: currency, value: num }; // 外貨は円額未確定
+    return { amount: Math.round(num), currency: 'JPY', value: num };
   }
 
   var DATE_RE = /(?:ご)?利用日(?:時)?\s*:\s*(\d{4})\s*[\/年.-]\s*(\d{1,2})\s*[\/月.-]\s*(\d{1,2})\s*日?(?:\s*(\d{1,2}):(\d{2}))?/;
@@ -91,6 +93,7 @@ var MailedgerParser = (function () {
    */
   function parse(body, subject) {
     var lines = toLines(body);
+    if (ANTHROPIC_SUBJECT_RE.test(String(subject || ''))) return parseReceipt(lines, subject);
     var r = { ok: false, usedAt: '', merchant: '', txType: '', amount: null, amountRaw: '', currency: null, isCancel: false };
 
     var dateIdx = -1;
@@ -138,6 +141,72 @@ var MailedgerParser = (function () {
     return r;
   }
 
+  // ---------------- Anthropic の領収書メール（Your receipt from Anthropic） ----------------
+
+  var ANTHROPIC_SUBJECT_RE = /receipt from Anthropic/i;
+  var MONEY_RE = /-?\s*(?:US\$|\$|¥|€|£)\s*-?\d[\d,]*(?:\.\d+)?|-?\d[\d,]*(?:\.\d+)?\s*(?:JPY|USD|EUR|GBP|円)/;
+  var MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+
+  /** 'December 1, 2026' / '1 Dec 2026' / '2026年12月1日' / '2026-12-01' → 'yyyy-MM-dd' */
+  function parseAnyDate(s) {
+    var m = s.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})/i);
+    if (m) return m[3] + '-' + pad2(MONTHS[m[1].toLowerCase()]) + '-' + pad2(+m[2]);
+    m = s.match(/\b(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?,?\s+(\d{4})/i);
+    if (m) return m[3] + '-' + pad2(MONTHS[m[2].toLowerCase()]) + '-' + pad2(+m[1]);
+    m = s.match(/(\d{4})\s*[年\/-]\s*(\d{1,2})\s*[月\/-]\s*(\d{1,2})/);
+    if (m) return m[1] + '-' + pad2(+m[2]) + '-' + pad2(+m[3]);
+    return '';
+  }
+
+  function parseReceipt(lines, subject) {
+    var r = { ok: false, kind: 'receipt', usedAt: '', merchant: 'Anthropic', txType: '買物', amount: null, amountRaw: '',
+      currency: null, isCancel: /refund|返金/i.test(String(subject || '')), defaultCategory: 'サブスク・アプリ' };
+    var i;
+
+    // 支払日：「Date paid」などのラベルの行か次の行。なければ本文中の最初の日付
+    for (i = 0; i < lines.length && !r.usedAt; i++) {
+      if (/date paid|paid on|^paid\b|支払日|お支払い日/i.test(lines[i])) r.usedAt = parseAnyDate(lines[i]) || parseAnyDate(lines[i + 1] || '');
+    }
+    for (i = 0; i < lines.length && !r.usedAt; i++) r.usedAt = parseAnyDate(lines[i]);
+
+    // 金額：Amount paid → 支払額 → Total → 合計 → 本文中の最初の金額 の順に探す
+    var labels = [/^amount paid\b/i, /^(お)?支払(い)?(金)?額/, /^total\b/i, /^合計/];
+    for (var k = 0; k < labels.length && !r.amountRaw; k++) {
+      for (i = 0; i < lines.length; i++) {
+        if (!labels[k].test(lines[i])) continue;
+        var mm = lines[i].replace(labels[k], '').match(MONEY_RE) || (lines[i + 1] || '').match(MONEY_RE);
+        if (mm) { r.amountRaw = mm[0].replace(/\s+/g, ' ').trim(); break; }
+      }
+    }
+    for (i = 0; i < lines.length && !r.amountRaw; i++) {
+      var m2 = lines[i].match(MONEY_RE);
+      if (m2) r.amountRaw = m2[0].trim();
+    }
+
+    // プラン名（例：Claude Pro）を利用先に添える
+    for (i = 0; i < lines.length; i++) {
+      var plan = lines[i].match(/\bClaude\s+(?:Pro|Max|Team|Enterprise)\b(?:\s*\(?\d+x\)?)?/i);
+      if (plan) { r.merchant = 'Anthropic ' + plan[0].trim(); break; }
+    }
+
+    if (r.amountRaw) {
+      var a = parseAmount(r.amountRaw);
+      r.amount = a.amount;
+      r.currency = a.currency;
+    }
+    if (r.isCancel && typeof r.amount === 'number' && r.amount > 0) r.amount = -r.amount;
+    r.ok = !!(r.usedAt && typeof r.amount === 'number');
+    return r;
+  }
+
+  /** 取り込み対象のメールか（GAS でスレッド内の別メールを除くのに使う） */
+  function isTarget(from, subject) {
+    return /vpass\.ne\.jp/i.test(String(from || '')) || ANTHROPIC_SUBJECT_RE.test(String(subject || ''));
+  }
+
+  /** Gmail の検索条件（Pages と GAS で共通） */
+  var DEFAULT_QUERY = '(from:vpass.ne.jp subject:ご利用のお知らせ) OR subject:"Your receipt from Anthropic"';
+
   /** 利用先にキーワードが含まれていればカテゴリを返す（大文字小文字・全半角を無視） */
   function classify(merchant, rules) {
     var m = norm(merchant);
@@ -165,21 +234,24 @@ var MailedgerParser = (function () {
   /** スプレッドシートに書く1行を作る */
   function toRow(messageId, receivedAt, body, subject, rules, source) {
     var p = parse(body, subject);
+    var received = formatJst(receivedAt);
+    if (!p.usedAt && p.kind === 'receipt') p.usedAt = received.slice(0, 10);
     return [
       messageId,
-      formatJst(receivedAt),
+      received,
       p.usedAt,
       p.merchant,
       p.txType,
       typeof p.amount === 'number' ? p.amount : '',
       p.amountRaw,
-      classify(p.merchant, rules),
+      classify(p.merchant, rules) || p.defaultCategory || '',
       source
     ];
   }
 
   var DEFAULT_CATEGORIES = [
     ['APPLE.COM', 'サブスク・アプリ'],
+    ['ANTHROPIC', 'サブスク・アプリ'],
     ['GOOGLE', 'サブスク・アプリ'],
     ['NETFLIX', 'サブスク・アプリ'],
     ['SPOTIFY', 'サブスク・アプリ'],
@@ -207,7 +279,9 @@ var MailedgerParser = (function () {
     parse: parse,
     classify: classify,
     formatJst: formatJst,
-    toRow: toRow
+    toRow: toRow,
+    isTarget: isTarget,
+    DEFAULT_QUERY: DEFAULT_QUERY
   };
 })();
 

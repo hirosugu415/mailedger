@@ -49,4 +49,40 @@ t('classify / toRow', () => {
   const row = P.toRow('abc', new Date('2026-12-10T03:14:00Z'), htmlNew, '', P.DEFAULT_CATEGORIES, 'web');
   assert.deepStrictEqual(row, ['abc', '2026-12-10 12:14:00', '2026-12-10 12:12', 'APPLE.COM/BILL', '買物', 210, '210.00 JPY', 'サブスク・アプリ', 'web']);
 });
+// Anthropic の領収書（Stripe 形式を想定）
+const receipt = (amount) => `<html><body><table>
+<tr><td>Receipt from Anthropic, PBC</td></tr>
+<tr><td>${amount}</td></tr><tr><td>Paid December 1, 2026</td></tr>
+<tr><td>Receipt number</td><td>2345-6789</td></tr>
+<tr><td>Payment method</td><td>Visa - 1234</td></tr>
+<tr><td>Dec 1 – Jan 1, 2027</td></tr>
+<tr><td>Claude Pro</td><td>Qty 1</td><td>${amount}</td></tr>
+<tr><td>Total</td><td>${amount}</td></tr>
+<tr><td>Amount paid</td><td>${amount}</td></tr>
+</table></body></html>`;
+const RSUBJ = 'Your receipt from Anthropic, PBC #2345-6789';
+
+t('Anthropic 領収書 円', () => {
+  const r = P.parse(receipt('¥3,000'), RSUBJ);
+  assert.deepStrictEqual([r.ok, r.usedAt, r.merchant, r.amount, r.amountRaw], [true, '2026-12-01', 'Anthropic Claude Pro', 3000, '¥3,000']);
+});
+
+t('Anthropic 領収書 ドル', () => {
+  const r = P.parse(receipt('$20.00'), RSUBJ);
+  assert.deepStrictEqual([r.ok, r.usedAt, r.amount, r.currency, r.amountRaw], [false, '2026-12-01', null, 'USD', '$20.00']);
+});
+
+t('Anthropic 領収書 toRow（カテゴリ既定・日付なしは受信日）', () => {
+  const row = P.toRow('r1', new Date('2026-12-02T00:00:00Z'), '<p>Amount paid</p><p>¥3,000</p>', RSUBJ, [], 'gas');
+  assert.deepStrictEqual([row[2], row[3], row[5], row[7]], ['2026-12-02', 'Anthropic', 3000, 'サブスク・アプリ']);
+});
+
+t('isTarget / parseAmount 記号', () => {
+  assert.ok(P.isTarget('三井住友カード <statement@vpass.ne.jp>', 'ご利用のお知らせ'));
+  assert.ok(P.isTarget('Anthropic <invoice@mail.anthropic.com>', RSUBJ));
+  assert.ok(!P.isTarget('someone@example.com', 'hello'));
+  assert.deepStrictEqual(P.parseAmount('-$5.00'), { amount: null, currency: 'USD', value: -5 });
+  assert.deepStrictEqual(P.parseAmount('￥1,234'), { amount: 1234, currency: 'JPY', value: 1234 });
+});
+
 console.log(`${n} tests passed`);

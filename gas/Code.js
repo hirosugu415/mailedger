@@ -4,14 +4,14 @@
  * 必要ファイル: Code.js（このファイル）と Parser.js（ルートの parser.js のコピー）
  * スクリプトプロパティ:
  *   SPREADSHEET_ID  … Pages で作成したスプレッドシートの ID（必須）
- *   QUERY           … Gmail 検索条件（省略時は DEFAULT_QUERY）
+ *   QUERY           … Gmail 検索条件（省略時は Parser.js の DEFAULT_QUERY。Visa 通知と Anthropic の領収書）
  *
  * 使い方:
  *   1. setup() を一度実行 → 15分トリガー登録 + シート初期化
  *   2. 過去メールを GAS で取り込みたい場合は importAll() を実行（時間切れになると自動で続きを予約）
  */
 
-var DEFAULT_QUERY = 'from:vpass.ne.jp subject:ご利用のお知らせ';
+// 検索条件は Parser.js の MailedgerParser.DEFAULT_QUERY（Pages と共通）
 var SHEET_TX = 'transactions';
 var SHEET_CAT = 'categories';
 var SHEET_META = 'meta';
@@ -19,7 +19,7 @@ var TIME_BUDGET_MS = 4.5 * 60 * 1000; // GAS の実行上限 6 分に余裕を�
 var SHEET_LOCK_TTL_MS = 3 * 60 * 1000;
 
 function props_() { return PropertiesService.getScriptProperties(); }
-function query_() { return props_().getProperty('QUERY') || DEFAULT_QUERY; }
+function query_() { return props_().getProperty('QUERY') || MailedgerParser.DEFAULT_QUERY; }
 
 function ss_() {
   var id = props_().getProperty('SPREADSHEET_ID');
@@ -41,7 +41,7 @@ function setup() {
 function importRecent() {
   var since = Date.now() - 3 * 24 * 3600 * 1000;
   withLocks_(function (ss) {
-    var n = importThreads_(ss, query_() + ' newer_than:3d', 0, Date.now() + TIME_BUDGET_MS, since);
+    var n = importThreads_(ss, '(' + query_() + ') newer_than:3d', 0, Date.now() + TIME_BUDGET_MS, since);
     Logger.log('importRecent: ' + n.added + ' 件追加');
   });
 }
@@ -101,7 +101,7 @@ function importThreads_(ss, query, start, deadline, sinceMs) {
         var id = m.getId();
         if (known[id]) continue;
         if (sinceMs && m.getDate().getTime() < sinceMs) continue;
-        if (!/vpass\.ne\.jp/i.test(m.getFrom())) continue;
+        if (!MailedgerParser.isTarget(m.getFrom(), m.getSubject())) continue;
         rows.push(MailedgerParser.toRow(id, m.getDate(), m.getBody(), m.getSubject(), rules, 'gas'));
         known[id] = true;
       }

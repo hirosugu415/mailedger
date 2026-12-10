@@ -11,6 +11,7 @@
   <header class="bar">
     <h1>mailedger</h1>
     <div class="bar-actions">
+      <button id="btn-add" class="icon" aria-label="手入力で追加" hidden>＋</button>
       <button id="btn-import" class="primary" hidden>取り込み</button>
       <button id="btn-login" class="primary">ログイン</button>
       <button id="btn-menu" class="icon" aria-label="設定">⋯</button>
@@ -26,18 +27,37 @@
       <button id="next-month" class="icon" aria-label="次の月">›</button>
     </nav>
 
+    <div class="tabs" role="tablist">
+      <button type="button" data-view="calendar" role="tab">カレンダー</button>
+      <button type="button" data-view="list" role="tab">一覧</button>
+    </div>
+
     <section class="card summary">
-      <div class="label">今月の合計</div>
+      <div class="label">今月の支出</div>
       <div id="total" class="total">¥0</div>
       <div id="total-note" class="note"></div>
+      <div id="stats" class="stats"></div>
     </section>
 
-    <section class="card">
+    <section class="card view-calendar">
+      <div class="cal-head"><span class="sun">日</span><span>月</span><span>火</span><span>水</span><span>木</span><span>金</span><span class="sat">土</span><span class="wk">週計</span></div>
+      <div id="calendar" class="cal-grid"></div>
+    </section>
+
+    <section class="card view-calendar" id="day-card" hidden>
+      <div class="day-head">
+        <h2 id="day-title"></h2>
+        <button type="button" id="day-add">＋ この日に追加</button>
+      </div>
+      <ul id="day-list" class="tx-list"></ul>
+    </section>
+
+    <section class="card view-list">
       <h2>カテゴリ別</h2>
       <ul id="by-category" class="bars"></ul>
     </section>
 
-    <section class="card">
+    <section class="card view-list">
       <h2>明細 <span id="tx-count" class="muted"></span></h2>
       <label class="filter"><input type="checkbox" id="only-problem"> 要確認のみ</label>
       <ul id="tx-list" class="tx-list"></ul>
@@ -55,9 +75,17 @@
       <div class="row"><span>スプレッドシート</span><a id="sheet-link" target="_blank" rel="noopener">開く</a></div>
       <div class="row"><span>ID</span><code id="sheet-id" class="selectable">-</code></div>
       <p class="muted small">GAS のスクリプトプロパティ SPREADSHEET_ID にこの ID を設定してください。</p>
+      <h3 class="sub">為替レート</h3>
+      <p class="muted small">外貨の明細をこのレートで円に換算します。円額を入力した明細はそちらが優先されます。</p>
+      <div id="rates" class="rates"></div>
+      <button type="button" id="btn-save-rates" class="primary">レートを保存</button>
+      <h3 class="sub">取り込み</h3>
       <button type="button" id="btn-import-all">過去メールを全件取り込み</button>
       <p class="muted small">件数が多い場合は途中で閉じても大丈夫です。もう一度押すと続きから再開します。</p>
+      <h3 class="sub">カテゴリ</h3>
       <button type="button" id="btn-reclassify">未分類をルールで再分類</button>
+      <button type="button" id="btn-reclassify-all">全部の明細をルールで付け直す</button>
+      <p class="muted small">「付け直す」はカード・メールから取り込んだ明細が対象です。ルールに当てはまらない明細と、手入力の記録はそのままです。</p>
       <button type="button" id="btn-logout">ログアウト</button>
       <button value="close">閉じる</button>
     </form>
@@ -67,11 +95,45 @@
     <form method="dialog" class="sheet" id="edit-form">
       <h2>カテゴリを変更</h2>
       <p id="edit-merchant" class="merchant-name"></p>
+      <label class="field" id="edit-amount-wrap" hidden>円の金額（カードの明細で確定した額。わからなければ空欄）
+        <input type="number" id="edit-amount" inputmode="numeric" step="1">
+      </label>
       <input id="edit-category" list="category-options" placeholder="カテゴリ" autocomplete="off" required>
       <datalist id="category-options"></datalist>
       <label class="check"><input type="checkbox" id="edit-rule" checked> この利用先をルールに追加して、同じ利用先の未分類にも適用</label>
       <input id="edit-keyword" placeholder="キーワード（利用先に含まれる文字）">
       <div class="buttons">
+        <button value="cancel" formnovalidate>キャンセル</button>
+        <button value="ok" class="primary">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="entry">
+    <form method="dialog" class="sheet" id="entry-form">
+      <h2 id="entry-title">支出を追加</h2>
+      <div class="kind" role="radiogroup" aria-label="種類">
+        <label><input type="radio" name="entry-kind" value="expense" checked><span>使った</span></label>
+        <label><input type="radio" name="entry-kind" value="income"><span>もらった</span></label>
+      </div>
+      <label class="field">日付<input type="date" id="entry-date" required></label>
+      <label class="field">金額（円）<input type="number" id="entry-amount" inputmode="numeric" step="1" required placeholder="例：1200（返金はマイナス）"></label>
+      <label class="field">内容・お店<input id="entry-merchant" placeholder="例：スーパー" autocomplete="off"></label>
+      <label class="field" id="entry-method-wrap">支払方法
+        <select id="entry-method">
+          <option>現金</option>
+          <option>カード（通知なし）</option>
+          <option>電子マネー・QR</option>
+          <option>口座引き落とし</option>
+          <option>その他</option>
+        </select>
+      </label>
+      <label class="field">カテゴリ<input id="entry-category" list="category-options" placeholder="空欄ならルールで自動分類" autocomplete="off"></label>
+      <datalist id="income-sources"></datalist>
+      <datalist id="income-categories"></datalist>
+      <div class="buttons">
+        <button type="button" id="entry-delete" class="danger" hidden>削除</button>
+        <span class="spacer"></span>
         <button value="cancel" formnovalidate>キャンセル</button>
         <button value="ok" class="primary">保存</button>
       </div>
