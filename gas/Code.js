@@ -4,7 +4,7 @@
  * 必要ファイル: Code.js（このファイル）と Parser.js（ルートの parser.js のコピー）
  * スクリプトプロパティ:
  *   SPREADSHEET_ID  … Pages で作成したスプレッドシートの ID（必須）
- *   QUERY           … Gmail 検索条件（省略時は Parser.js の DEFAULT_QUERY。Visa 通知と Anthropic の領収書）
+ *   QUERY           … Gmail 検索条件（省略時は Parser.js の DEFAULT_QUERY。Visa・JCB の通知と Anthropic の領収書）
  *
  * 使い方:
  *   1. setup() を一度実行 → 15分トリガー登録 + シート初期化

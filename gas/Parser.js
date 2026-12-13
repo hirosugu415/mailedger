@@ -94,7 +94,8 @@ var MailedgerParser = (function () {
   function parse(body, subject) {
     var lines = toLines(body);
     if (ANTHROPIC_SUBJECT_RE.test(String(subject || ''))) return parseReceipt(lines, subject);
-    var r = { ok: false, usedAt: '', merchant: '', txType: '', amount: null, amountRaw: '', currency: null, isCancel: false };
+    if (lines.some(function (l) { return JCB_LABEL_RE.test(l); })) return parseJcb(lines, subject);
+    var r ={ ok: false, usedAt: '', merchant: '', txType: '', amount: null, amountRaw: '', currency: null, isCancel: false };
 
     var dateIdx = -1;
     for (var i = 0; i < lines.length; i++) {
@@ -137,6 +138,44 @@ var MailedgerParser = (function () {
     r.isCancel = CANCEL_RE.test(r.txType) || CANCEL_RE.test(String(subject || ''));
     if (r.isCancel && typeof r.amount === 'number' && r.amount > 0) r.amount = -r.amount;
 
+    r.ok = !!(r.usedAt && r.merchant && typeof r.amount === 'number');
+    return r;
+  }
+
+  // ---------------- JCB（JCBカード／ショッピングご利用のお知らせ） ----------------
+  // 【ご利用日時(日本時間)】 2026/12/12 20:17
+  // 【ご利用金額】 6,578円
+  // 【ご利用先】 ダイニーキヤツシユレス
+  // ラベルと値が別の行（HTML の別セル）になっていても読めるようにする。
+
+  var JCB_SUBJECT_RE = /ショッピングご利用のお知らせ/;
+  var JCB_LABEL_RE = /^【ご利用先】/;
+
+  function jcbValue(lines, labelRe) {
+    for (var i = 0; i < lines.length; i++) {
+      var m = lines[i].match(labelRe);
+      if (!m) continue;
+      var v = lines[i].slice(m[0].length).replace(/^\s*[:：]?\s*/, '').trim();
+      return v || String(lines[i + 1] || '').trim();
+    }
+    return '';
+  }
+
+  function parseJcb(lines, subject) {
+    var r = { ok: false, usedAt: '', merchant: '', txType: '買物', amount: null, amountRaw: '', currency: null, isCancel: false };
+    var d = jcbValue(lines, /^【ご利用日時(?:\([^)]*\))?】/)
+      .match(/(\d{4})\s*[\/年.-]\s*(\d{1,2})\s*[\/月.-]\s*(\d{1,2})\s*日?(?:\s*(\d{1,2}):(\d{2}))?/);
+    if (d) r.usedAt = d[1] + '-' + pad2(+d[2]) + '-' + pad2(+d[3]) + (d[4] ? ' ' + pad2(+d[4]) + ':' + d[5] : '');
+    r.merchant = jcbValue(lines, /^【ご利用先】/);
+    r.amountRaw = jcbValue(lines, /^【ご利用金額】/);
+    if (r.amountRaw) {
+      var a = parseAmount(r.amountRaw);
+      r.amount = a.amount;
+      r.currency = a.currency;
+    }
+    r.isCancel = CANCEL_RE.test(String(subject || ''));
+    if (r.isCancel) r.txType = '取消';
+    if (r.isCancel && typeof r.amount === 'number' && r.amount > 0) r.amount = -r.amount;
     r.ok = !!(r.usedAt && r.merchant && typeof r.amount === 'number');
     return r;
   }
@@ -201,11 +240,18 @@ var MailedgerParser = (function () {
 
   /** 取り込み対象のメールか（GAS でスレッド内の別メールを除くのに使う） */
   function isTarget(from, subject) {
-    return /vpass\.ne\.jp/i.test(String(from || '')) || ANTHROPIC_SUBJECT_RE.test(String(subject || ''));
+    var subj = String(subject || '');
+    if (subj.normalize) subj = subj.normalize('NFKC');
+    return /vpass\.ne\.jp|jcb\.co\.jp/i.test(String(from || '')) ||
+      ANTHROPIC_SUBJECT_RE.test(subj) || JCB_SUBJECT_RE.test(subj);
   }
 
-  /** Gmail の検索条件（Pages と GAS で共通） */
-  var DEFAULT_QUERY = '(from:vpass.ne.jp subject:ご利用のお知らせ) OR subject:"Your receipt from Anthropic"';
+  /**
+   * Gmail の検索条件（Pages と GAS で共通）
+   * JCB は iCloud などから転送されて差出人が変わることがあるので、件名だけで探す。
+   */
+  var DEFAULT_QUERY = '(from:vpass.ne.jp subject:ご利用のお知らせ) OR subject:"Your receipt from Anthropic"' +
+    ' OR subject:"ショッピングご利用のお知らせ"';
 
   /** 利用先にキーワードが含まれていればカテゴリを返す（大文字小文字・全半角を無視） */
   function classify(merchant, rules) {

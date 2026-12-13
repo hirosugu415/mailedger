@@ -459,7 +459,7 @@
   var MANUAL_SOURCE = 'manual';
   function isManual(r) { return r[C.source] === MANUAL_SOURCE; }
   var INCOME = '収入';
-  var INCOME_SOURCES = ['神田さん'];          // 「もらった」の内容の候補
+  var INCOME_SOURCES = [];                    // 「もらった」の内容の候補（これまでの入力から作る）
   var INCOME_CATEGORIES = ['お小遣い', INCOME]; // 「もらった」のカテゴリの候補
 
   /** 候補リスト（datalist）を、決まった候補＋これまでの入力で作り直す */
@@ -851,7 +851,7 @@
       }
       $('entry-category').placeholder = income ? 'タップで「お小遣い」などを選択（空欄なら「収入」）' : '空欄ならルールで自動分類';
       $('entry-amount').placeholder = income ? '例：5000' : '例：1200（返金はマイナス）';
-      $('entry-merchant').placeholder = income ? 'タップで「神田さん」を選択、または自由入力' : '例：スーパー';
+      $('entry-merchant').placeholder = income ? '誰から・何で（前に入れた名前はタップで選べます）' : '例：スーパー';
     };
     document.querySelectorAll('input[name="entry-kind"]').forEach(function (inp) {
       inp.onchange = function () { setKind(inp.value); };

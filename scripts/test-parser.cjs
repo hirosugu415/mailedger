@@ -85,4 +85,55 @@ t('isTarget / parseAmount 記号', () => {
   assert.deepStrictEqual(P.parseAmount('￥1,234'), { amount: 1234, currency: 'JPY', value: 1234 });
 });
 
+// JCB（JCBカード／ショッピングご利用のお知らせ）
+const JSUBJ = 'JCBカード／ショッピングご利用のお知らせ';
+const jcbText = `テスト　太郎 様
+カード名称　：　【ＯＳ】ＪＣＢカードＷＬ　ＮＬ
+
+いつも【ＯＳ】ＪＣＢカードＷＬ　ＮＬをご利用いただきありがとうございます。
+JCBカードのご利用がありましたのでご連絡します。
+
+【ご利用日時（日本時間）】　2026/12/12 20:17
+【ご利用金額】　6,578円
+【ご利用先】　ダイニーキヤツシユレス
+
+▼【ご利用先】について
+　・国内の加盟店の場合、すべてカタカナ表示となります。（例：一休→イツキユウ）
+`;
+
+t('JCB テキスト', () => {
+  const r = P.parse(jcbText, JSUBJ);
+  assert.deepStrictEqual(
+    [r.ok, r.usedAt, r.merchant, r.txType, r.amount, r.amountRaw, r.isCancel],
+    [true, '2026-12-12 20:17', 'ダイニーキヤツシユレス', '買物', 6578, '6,578円', false]);
+});
+
+t('JCB HTML（ラベルと値が別セル）', () => {
+  const html = `<html><body><table>
+<tr><td>【ご利用日時（日本時間）】</td><td>2026/12/12 20:17</td></tr>
+<tr><td>【ご利用金額】</td><td>6,578円</td></tr>
+<tr><td>【ご利用先】</td><td>ダイニーキヤツシユレス</td></tr>
+</table><p>▼【ご利用先】について</p></body></html>`;
+  const r = P.parse(html, JSUBJ);
+  assert.deepStrictEqual([r.ok, r.usedAt, r.merchant, r.amount], [true, '2026-12-12 20:17', 'ダイニーキヤツシユレス', 6578]);
+});
+
+t('JCB 転送（Fwd: 付き）', () => {
+  const r = P.parse('---------- Forwarded message ---------\nFrom: JCB\n\n' + jcbText, 'Fwd: ' + JSUBJ);
+  assert.deepStrictEqual([r.ok, r.merchant, r.amount], [true, 'ダイニーキヤツシユレス', 6578]);
+});
+
+t('JCB 外貨・取消', () => {
+  const f = P.parse(jcbText.replace('6,578円', '12.34 USD'), JSUBJ);
+  assert.deepStrictEqual([f.ok, f.amount, f.currency, f.amountRaw], [false, null, 'USD', '12.34 USD']);
+  const c = P.parse(jcbText, 'JCBカード／ショッピングご利用取消のお知らせ');
+  assert.deepStrictEqual([c.amount, c.txType, c.isCancel], [-6578, '取消', true]);
+});
+
+t('JCB isTarget', () => {
+  assert.ok(P.isTarget('JCB Webmaster <mail@qa.jcb.co.jp>', JSUBJ));
+  assert.ok(P.isTarget('someone@icloud.com', 'Fwd: ' + JSUBJ));
+  assert.ok(P.isTarget('someone@icloud.com', 'ＪＣＢカード／ショッピングご利用のお知らせ'));
+});
+
 console.log(`${n} tests passed`);
